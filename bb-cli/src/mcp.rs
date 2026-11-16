@@ -370,10 +370,19 @@ fn dispatch(method: &str, params: &Value, ctx: &Ctx) -> Result<Value, RpcError> 
         "server/discover" => {
             let mut supported = vec![LATEST];
             supported.extend(LEGACY);
-            Ok(complete(json!({ "supportedVersions": supported, "capabilities": { "tools": {} }, "instructions": INSTRUCTIONS }), true))
+            // ttlMs and cacheScope are required on discover and list results (CacheableResult).
+            Ok(complete(json!({ "supportedVersions": supported, "capabilities": { "tools": {} }, "instructions": INSTRUCTIONS, "ttlMs": 3_600_000, "cacheScope": "public" }), true))
         }
         "ping" => Ok(complete(json!({}), modern)),
-        "tools/list" => Ok(complete(json!({ "tools": tool_defs() }), modern)),
+        "tools/list" => {
+            let mut r = json!({ "tools": tool_defs() });
+            if modern {
+                // The tool list never changes while the server runs and holds no user data.
+                r["ttlMs"] = json!(3_600_000);
+                r["cacheScope"] = json!("public");
+            }
+            Ok(complete(r, modern))
+        }
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).ok_or_else(|| RpcError::new(-32602, "Invalid params: \"name\" (a string) is required"))?;
             let empty = Map::new();
@@ -613,6 +622,19 @@ mod tests {
             assert_eq!(t["annotations"]["destructiveHint"], false);
             assert!(t["description"].as_str().unwrap().contains("Read-only"));
         }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn modern_discover_and_tool_list_carry_the_required_cache_fields() {
+        let (d, ctx) = fixture("cache");
+        for method in ["server/discover", "tools/list"] {
+            let r = call(&ctx, json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": { "_meta": modern_meta() } }));
+            assert!(r["result"]["ttlMs"].is_u64(), "{method}: {r}");
+            assert_eq!(r["result"]["cacheScope"], "public", "{method}");
+        }
+        let legacy = call(&ctx, json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
+        assert!(legacy["result"].get("ttlMs").is_none(), "older revisions don't define it");
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -2,6 +2,7 @@
 
 use crate::failure::{tail_utf8, Failure, MAX_OUTPUT_BYTES};
 use crate::model::{ProcRow, Sample, Sensors};
+use crate::redact::redact;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::{Path, PathBuf};
 
@@ -177,12 +178,15 @@ impl Store {
         Ok(())
     }
 
-    /// Records a failed command and returns its id. The output is cut to its tail.
+    /// Records a failed command and returns its id. The output is cut to its tail, and
+    /// secrets in the command line and output are redacted before anything is written:
+    /// this is the only way failures get into the database.
     pub fn insert_failure(&self, f: &Failure) -> rusqlite::Result<i64> {
-        let output = f.output.as_deref().map(|o| tail_utf8(o, MAX_OUTPUT_BYTES));
+        let command = redact(&f.command);
+        let output = f.output.as_deref().map(|o| redact(tail_utf8(o, MAX_OUTPUT_BYTES)));
         self.conn.execute(
             "INSERT INTO failures (ts, command, exit_code, cwd, output, duration_ms) VALUES (?1,?2,?3,?4,?5,?6)",
-            params![f.ts, f.command, f.exit_code, f.cwd, output, f.duration_ms],
+            params![f.ts, command, f.exit_code, f.cwd, output, f.duration_ms],
         )?;
         Ok(self.conn.last_insert_rowid())
     }
@@ -468,6 +472,28 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn secrets_in_failed_commands_and_their_output_never_reach_the_database() {
+        let s = Store::open_in_memory().unwrap();
+        let f = Failure {
+            id: 0,
+            ts: 1,
+            command: "curl -H \"Authorization: Bearer s3cr3t-value\" https://bob:pw123@example.com".into(),
+            exit_code: 22,
+            cwd: None,
+            output: Some("using token ghp_16C7e42F292c6912E7710c838347Ae178B4a
+error: 401 Unauthorized
+".into()),
+            duration_ms: None,
+        };
+        let id = s.insert_failure(&f).unwrap();
+        let raw: (String, String) = s.conn.query_row("SELECT command, output FROM failures WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        for secret in ["s3cr3t-value", "pw123", "ghp_16C7e42F"] {
+            assert!(!raw.0.contains(secret) && !raw.1.contains(secret), "{secret} was stored: {raw:?}");
+        }
+        assert!(raw.0.starts_with("curl -H") && raw.1.contains("401 Unauthorized"), "the rest is kept: {raw:?}");
+    }
 
     fn sample(ts: i64) -> Sample {
         Sample {

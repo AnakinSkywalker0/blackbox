@@ -703,6 +703,9 @@ mod tests {
         }
         let r = tool(&ctx, "explain", json!({ "text": "weird failure", "exit_code": 4 }));
         assert_eq!(r["result"]["structuredContent"]["verdict"], "unrecognised");
+        // What goes back to the model (often a remote service) is redacted.
+        let r = tool(&ctx, "explain", json!({ "text": "permission denied: --password hunter2", "exit_code": 1 }));
+        assert!(!r.to_string().contains("hunter2"), "{r}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

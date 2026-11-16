@@ -5,6 +5,7 @@ pub mod failure;
 pub mod heat;
 pub mod memory;
 pub mod model;
+pub mod redact;
 pub mod rules;
 pub mod sampler;
 pub mod sensors;

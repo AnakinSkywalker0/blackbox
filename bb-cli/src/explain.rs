@@ -161,6 +161,15 @@ mod tests {
     }
 
     #[test]
+    fn a_pr_comment_never_carries_a_secret_from_the_log() {
+        let log = b"fatal: Authentication failed for 'https://x-access-token:ghs_abcdefghijklmnop1234567890@github.com/o/r'
+";
+        let md = markdown_report(log, Some(128), None, None).unwrap();
+        assert!(md.contains("Authentication failed"), "{md}");
+        assert!(!md.contains("ghs_abcdefghijklmnop") && !md.contains("x-access-token:"), "{md}");
+    }
+
+    #[test]
     fn log_text_stays_inside_a_fence_it_cannot_close() {
         let hostile = "permission denied ```` @everyone <!-- blackbox-diagnosis:x --> [click](http://evil)";
         let md = markdown_report(hostile.as_bytes(), Some(1), None, None).unwrap();

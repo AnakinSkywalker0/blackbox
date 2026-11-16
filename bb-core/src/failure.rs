@@ -221,7 +221,10 @@ fn evidence_line(text: &str, needles: &[&str]) -> Option<String> {
     text.lines().find_map(|l| {
         let low = l.to_lowercase();
         needles.iter().any(|n| low.contains(n)).then(|| {
-            let t = l.trim();
+            // Evidence is shown to people, MCP clients and PR comments, and the text may
+            // not have come from the database (bb explain), so it is redacted here too.
+            let redacted = crate::redact::redact(l);
+            let t = redacted.trim();
             match t.char_indices().nth(160) {
                 Some((i, _)) => format!("{}...", &t[..i]),
                 None => t.to_string(),

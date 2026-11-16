@@ -275,8 +275,10 @@ enum HookCmd {
     Record {
         #[arg(long, allow_hyphen_values = true)]
         exit: i32,
+        /// The command line. Without it, it is read from BB_HOOK_CMD (the PowerShell hook
+        /// uses that, because Windows PowerShell 5.1 mangles quoted arguments)
         #[arg(long, allow_hyphen_values = true)]
-        cmd: String,
+        cmd: Option<String>,
         #[arg(long)]
         cwd: Option<String>,
     },
@@ -319,7 +321,10 @@ fn main() {
             HookCmd::Install { shell, profile } => hook::install(&shell, profile.as_deref()),
             HookCmd::Uninstall { shell, profile } => hook::uninstall(&shell, profile.as_deref()),
             HookCmd::Status => hook::status(),
-            HookCmd::Record { exit, cmd, cwd } => hook::record(&db, exit, &cmd, cwd.as_deref()),
+            HookCmd::Record { exit, cmd, cwd } => {
+                let cmd = cmd.or_else(|| std::env::var("BB_HOOK_CMD").ok()).unwrap_or_default();
+                hook::record(&db, exit, &cmd, cwd.as_deref())
+            }
         },
         Cmd::Status => status(&db),
         Cmd::Sensors => sensors(),

@@ -64,7 +64,12 @@ if (-not $global:__bb_hooked) {
                     $global:__bb_last_id = $bbH.Id
                     $bbN = if ($bbCode -is [int] -and $bbCode -ne 0) { $bbCode } else { 1 }
                     if ($bbN -ne 130 -and $bbH.CommandLine -notmatch '^\s*bb(\.exe)?(\s|$)' -and (Get-Command bb -CommandType Application -ErrorAction SilentlyContinue)) {
-                        & bb hook record --exit $bbN --cmd $bbH.CommandLine --cwd (Get-Location).Path *> $null
+                        # Windows PowerShell 5.1 mangles arguments that contain quotes, so the
+                        # command line goes through the environment, not the argument list.
+                        $env:BB_HOOK_CMD = $bbH.CommandLine
+                        try { & bb hook record --exit $bbN --cwd (Get-Location).Path *> $null }
+                        finally { Remove-Item Env:BB_HOOK_CMD -ErrorAction SilentlyContinue }
+                        $global:LASTEXITCODE = $bbCode
                         Write-Host "bb: that failed (exit $bbN). Run ``bb why`` to see why." -ForegroundColor DarkYellow
                     }
                 }

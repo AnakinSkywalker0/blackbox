@@ -557,7 +557,9 @@ fn offer_fix(db: &std::path::Path, titles: &[String]) -> Res {
 bb fix can act on this: bb fix --only {list}");
     println!("It looks at the machine as it is now (not at the time you asked about), asks before each change,");
     println!("shows before and after, and `bb fix --undo` reverses it.");
-    if std::io::stdin().is_terminal() && fix::ask("Run it now?") {
+    // Both ends must be a terminal: with stdout redirected (`bb why > out.txt`) the question
+    // would land in the file and bb would sit waiting for an answer nobody can see.
+    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() && fix::ask("Run it now?") {
         let only: Vec<String> = only.iter().map(|k| k.to_string()).collect();
         return fix::run(db, false, false, false, &only);
     }
